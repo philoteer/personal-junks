@@ -5,8 +5,70 @@ FFMPEG_BIN="/home/piloteer/ffmpeg-5.0.1-amd64-static/ffmpeg"
 NUM_PROCESS=4
 num_jobs="\j"
 
+usage() {
+	cat <<EOF
+Usage: $(basename "$0") [OPTIONS] INPUT...
+
+Encode one or more files with AV1. Directory inputs are processed recursively,
+with encoded files written to an enc directory beside each source file.
+
+Options:
+  --denoise      Apply the hqdn3d denoising filter
+  --deinterlace  Apply the bwdif deinterlacing filter
+  --help         Show this help message and exit
+  --             Stop processing options
+EOF
+}
+
+DENOISE=false
+DEINTERLACE=false
+INPUTS=()
+
+while (( $# > 0 )); do
+	case "$1" in
+		--denoise)
+			DENOISE=true
+			;;
+		--deinterlace)
+			DEINTERLACE=true
+			;;
+		--help)
+			usage
+			exit 0
+			;;
+		--)
+			shift
+			INPUTS+=("$@")
+			break
+			;;
+		-*)
+			echo "Unknown option: $1" >&2
+			usage >&2
+			exit 1
+			;;
+		*)
+			INPUTS+=("$1")
+			;;
+	esac
+	shift
+done
+
+if (( ${#INPUTS[@]} == 0 )); then
+	echo "No input files or directories provided." >&2
+	usage >&2
+	exit 1
+fi
+
+VIDEO_FILTER="scale=w=min(iw\,1280):h=-2"
+if [[ "$DENOISE" == true ]]; then
+	VIDEO_FILTER="hqdn3d,$VIDEO_FILTER"
+fi
+if [[ "$DEINTERLACE" == true ]]; then
+	VIDEO_FILTER="bwdif,$VIDEO_FILTER"
+fi
+
 FILES=()
-for INPUT in "$@"
+for INPUT in "${INPUTS[@]}"
 do
 	if [[ -d "$INPUT" ]]; then
 		while IFS= read -r -d '' F; do
@@ -31,7 +93,7 @@ do
 	mkdir -p "${dir}/enc"
 	#$FFMPEG_BIN -y -i "$F" -threads 0 -sn -vcodec libx264 -preset slower -crf 25 -tune animation -sws_flags lanczos -vf "scale=w=min(iw\,1280):h=-2" -acodec aac -strict experimental -ac 2 -ab 128k -r 23.98 "${dir}/enc/${filename_noext}.mp4"
 	
-	$FFMPEG_BIN -y -i "$F" -threads 0 -sn -c:v libaom-av1 -cpu-used 4 -row-mt true -crf 30 -tile-columns 1 -tile-rows 1 -sws_flags lanczos -vf "scale=w=min(iw\,1280):h=-2" -c:a libopus -strict normal -ac 2 -ab 128k -r 23.98 "${dir}/enc/${filename_noext}.mp4" &
+	$FFMPEG_BIN -y -i "$F" -threads 0 -sn -c:v libaom-av1 -cpu-used 4 -row-mt true -crf 30 -tile-columns 1 -tile-rows 1 -sws_flags lanczos -vf "$VIDEO_FILTER" -c:a libopus -strict normal -ac 2 -ab 128k -r 23.98 "${dir}/enc/${filename_noext}.mp4" &
 	
 done
 
