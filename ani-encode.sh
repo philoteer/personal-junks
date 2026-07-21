@@ -5,7 +5,19 @@ FFMPEG_BIN="/home/piloteer/ffmpeg-5.0.1-amd64-static/ffmpeg"
 NUM_PROCESS=4
 num_jobs="\j"
 
-for F in "$@"
+FILES=()
+for INPUT in "$@"
+do
+	if [[ -d "$INPUT" ]]; then
+		while IFS= read -r -d '' F; do
+			FILES+=("$F")
+		done < <(find -L "$INPUT" -type f -print0)
+	else
+		FILES+=("$INPUT")
+	fi
+done
+
+for F in "${FILES[@]}"
 do 
 	while (( ${num_jobs@P} >= NUM_PROCESS )); do
 		wait -n
