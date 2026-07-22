@@ -15,6 +15,7 @@ with encoded files written to an enc directory beside each source file.
 Options:
   --denoise      Apply the hqdn3d denoising filter
   --deinterlace  Apply the bwdif deinterlacing filter
+  --replace      Replace inputs only when outputs are at least 20% smaller
   --help         Show this help message and exit
   --             Stop processing options
 EOF
@@ -22,6 +23,7 @@ EOF
 
 DENOISE=false
 DEINTERLACE=false
+REPLACE=false
 INPUTS=()
 
 while (( $# > 0 )); do
@@ -31,6 +33,9 @@ while (( $# > 0 )); do
 			;;
 		--deinterlace)
 			DEINTERLACE=true
+			;;
+		--replace)
+			REPLACE=true
 			;;
 		--help)
 			usage
@@ -80,6 +85,7 @@ do
 done
 
 OUTPUTS=()
+ENC_DIRS=()
 for F in "${FILES[@]}"
 do 
 	while (( ${num_jobs@P} >= NUM_PROCESS )); do
@@ -91,6 +97,7 @@ do
 	filename_noext="${filename%.*}"
 	output="${dir}/enc/${filename_noext}.mp4"
 	OUTPUTS+=("$output")
+	ENC_DIRS+=("${dir}/enc")
 	
 	echo "###### ${filename} ######"	
 	mkdir -p "${dir}/enc"
@@ -105,12 +112,68 @@ while (( ${num_jobs@P} >= 1 )); do
 done
 
 FAILED=0
-for output in "${OUTPUTS[@]}"; do
+for i in "${!OUTPUTS[@]}"; do
+	output="${OUTPUTS[$i]}"
+	input="${FILES[$i]}"
+
 	if [[ ! -s "$output" ]] || ! "$FFMPEG_BIN" -v error -xerror -i "$output" -map 0 -c copy -f null -; then
 		rm -f -- "$output"
 		echo "ERROR: Output validation failed; deleted: $output" >&2
 		FAILED=1
+		continue
+	fi
+
+	if [[ "$REPLACE" == true ]]; then
+		if ! input_size=$(stat -c %s -- "$input") || ! output_size=$(stat -c %s -- "$output"); then
+			rm -f -- "$output"
+			echo "ERROR: Could not compare file sizes; deleted: $output" >&2
+			FAILED=1
+			continue
+		fi
+
+		if (( output_size * 5 < input_size * 4 )); then
+			input_dir=$(dirname "$input")
+			input_filename=$(basename -- "$input")
+			replacement_stem="$input_filename"
+			if [[ "${input_filename:1}" == *.* ]]; then
+				replacement_stem="${input_filename%.*}"
+			fi
+			replacement="${input_dir}/${replacement_stem}.mp4"
+			replacement_is_input=false
+			if [[ "$input_filename" == "${replacement_stem}.mp4" ]]; then
+				replacement_is_input=true
+			fi
+
+			if [[ "$replacement_is_input" == false && ( -e "$replacement" || -L "$replacement" ) ]]; then
+				rm -f -- "$output"
+				echo "ERROR: Replacement already exists; deleted output: $replacement" >&2
+				FAILED=1
+				continue
+			fi
+
+			if mv -f -- "$output" "$replacement"; then
+				if [[ "$replacement_is_input" == false ]] && ! rm -f -- "$input"; then
+					echo "ERROR: Encoded file was saved, but the input could not be deleted: $input" >&2
+					FAILED=1
+					continue
+				fi
+				echo "Replaced: $input -> $replacement"
+			else
+				rm -f -- "$output"
+				echo "ERROR: Could not replace input; deleted: $output" >&2
+				FAILED=1
+			fi
+		else
+			rm -f -- "$output"
+			echo "Output was not at least 20% smaller; deleted: $output"
+		fi
 	fi
 done
+
+if [[ "$REPLACE" == true ]]; then
+	for enc_dir in "${ENC_DIRS[@]}"; do
+		rmdir -- "$enc_dir" 2>/dev/null || true
+	done
+fi
 
 exit "$FAILED"
