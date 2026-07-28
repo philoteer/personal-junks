@@ -1,8 +1,8 @@
 #!/bin/bash
 # Parallel for ref: https://stackoverflow.com/questions/38774355/how-to-parallelize-for-loop-in-bash-limiting-number-of-processes
 
-FFMPEG_BIN="/home/piloteer/ffmpeg-5.0.1-amd64-static/ffmpeg"
-NUM_PROCESS=4
+FFMPEG_BIN="/home/piloteer/ffmpeg/ffmpeg"
+NUM_PROCESS=10
 num_jobs="\j"
 
 usage() {
@@ -77,10 +77,16 @@ for INPUT in "${INPUTS[@]}"
 do
 	if [[ -d "$INPUT" ]]; then
 		while IFS= read -r -d '' F; do
-			FILES+=("$F")
+			if [[ $(file -b --mime-type -- "$F") == video/* ]]; then
+				FILES+=("$F")
+			else
+				echo "Skipping non-video file: $F"
+			fi
 		done < <(find -L "$INPUT" -type f -print0)
-	else
+	elif [[ $(file -b --mime-type -- "$INPUT") == video/* ]]; then
 		FILES+=("$INPUT")
+	else
+		echo "Skipping non-video file: $INPUT"
 	fi
 done
 
