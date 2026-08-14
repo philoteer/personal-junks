@@ -14,7 +14,7 @@ API_URL_Gemini = "https://genai.postech.ac.kr/agent/api/a2/gemini"
 API_URL_Claude = "https://genai.postech.ac.kr/agent/api/a3/claude"
 # Agent/OpenAPI provider routes for the POSTECH deployment.
 API_URL_OPENAI_AGENT = "https://genai.postech.ac.kr/agent/api/a11"
-API_URL_GEMINI_AGENT = "https://genai.postech.ac.kr/agent/api/a64"
+API_URL_GEMINI_AGENT = "https://genai.postech.ac.kr/agent/api/a51"
 API_URL_ANTHROPIC_AGENT = "https://genai.postech.ac.kr/agent/api/a45"
 
 # The OpenAI list is the restricted list published by the API guide. The guide
@@ -87,7 +87,7 @@ def print_supported_models() -> None:
     print("OpenAI models (a11 Responses API):")
     for model in OPENAI_MODELS:
         print(f"  {model}")
-    print("Gemini models (a64 Generate Content API):")
+    print("Gemini models (Google Generate Content API; a51):")
     for model in GEMINI_MODELS:
         print(f"  {model}")
     print("  Other official Gemini model IDs may be used with --provider gemini.")
@@ -222,6 +222,10 @@ def extract_advanced_response_text(result: dict, api_format: str) -> Optional[st
     if not isinstance(result, dict):
         return None
 
+    # POSTECH wraps successful Agent/OpenAPI responses in {"data": ...}.
+    if isinstance(result.get("data"), dict):
+        result = result["data"]
+
     if api_format == "openai-responses":
         output_text = result.get("output_text")
         if isinstance(output_text, str):
@@ -297,7 +301,7 @@ def main():
         "--provider",
         type=parse_provider,
         help=(
-            "Provider for the advanced API: openai (a11), gemini (a64), or "
+            "Provider for the advanced API: openai (a11), gemini (a51), or "
             "claude (a45). "
             "The compatible API index is selected automatically."
         ),
